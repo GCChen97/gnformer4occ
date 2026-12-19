@@ -1,0 +1,124 @@
+datasets:
+  train:
+    type: KITTI360
+    root: data/SSCBench/sscbench-kitti
+    split: train
+    image_size: [336, 1218]
+    random_offset: true
+    density_ignore_ratio: 4.0
+    horizontal_flip_probability: 0.5
+  validation:
+    type: KITTI360
+    root: ${datasets.train.root}
+    split: test
+    density_ignore_ratio: 4.0
+    image_size: [336, 1218]
+
+model:
+  type: GNFormer
+  num_queries: 1024
+  feature_dim: 64
+  initial_gaussians:
+    initializer:
+      type: UniformBox
+      # Axis-aligned bounds of the eight LiDAR volume corners in camera space.
+      bounds:
+        - [-25.363317069873503, 28.065347266612406]
+        - [-9.210197156645947, 2.083780260825998]
+        - [-2.3403878003543457, 51.423432061528686]
+      seed: 999
+    initial_scale: 1.0
+    min_scale: 0.0
+  backbone:
+    type: DINOv2Encoder
+    module: backbone.encoder
+    layers: [23]
+    variant: vitl
+    num_register_tokens: 4
+  pretrained:
+    path: checkpoints/vggt_model.pt
+    source: vggt
+    format: torch
+  gaussian_refiner:
+    dim: 1024
+    num_heads: 8
+    num_updates: 4
+    blocks_per_update: 3
+    cross_coordinate_dim: 3
+    gradient_checkpointing: false
+    self_position:
+      type: SharedRoPE
+      layout: axis
+      frequency_min: 1.0
+      frequency_max: 256.0
+      coordinate_scale: 50.0
+    cross_position:
+      type: SharedRoPE
+      layout: axis
+      frequency_min: 1.0
+      frequency_max: 256.0
+      coordinate_scale: 1.0
+  gaussian_decoder: {}
+  point_decoder:
+    num_blocks: 5
+    coordinate_scale: 50.0
+    voxel_size: 0.2
+  aggregation:
+    semantic_sigma: 3.0
+    density_sigma: 6.0
+    backend: cuda
+
+sampling:
+  semantic:
+    type: CoveredSemanticSampler
+    empty_to_object_ratio: 1.0
+
+loss:
+  type: GNFieldCriterion
+  semantic:
+    weight: 1.0
+  density:
+    weight: 0.2
+
+optimizer:
+  type: AdamW
+  lr: 2.0e-4
+  lr_multipliers: {backbone: 0.1}
+  beta1: 0.9
+  beta2: 0.999
+  weight_decay: 0.01
+
+scheduler:
+  type: WarmupConstant
+  warmup_steps: 500
+
+dataloader:
+  batch_size: 4
+  num_workers: 4
+  prefetch_factor: 1
+  persistent_workers: true
+
+trainer:
+  type: GNFormerTrainer
+  total_steps: 10000
+  accumulation_steps: 1
+  precision: bf16-mixed
+  log_every: 100
+  validate_every: 1000
+  checkpoint_every: 2000
+
+evaluation:
+  chunk_size: null
+
+checkpoint:
+  resume: null
+  finetune: null
+
+runtime:
+  accelerator: cuda
+  devices: 8
+  seed: 999
+  output_dir: outputs/kitti360_sscbench
+  forward_methods: [decode_semantics, query_gnfield]
+  ddp_options:
+    broadcast_buffers: false

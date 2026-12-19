@@ -1,0 +1,113 @@
+datasets:
+  train:
+    type: NuScenes
+    root: data/nuScenes
+    split: train
+    image_size: [420, 742]
+    random_offset: true
+    horizontal_flip_probability: 0.5
+  validation:
+    type: NuScenes
+    root: ${datasets.train.root}
+    split: val
+    image_size: [420, 742]
+
+model:
+  type: GNFormer
+  num_queries: 1024
+  feature_dim: 64
+  initial_gaussians:
+    initializer:
+      type: UniformBox
+      bounds: [[-40, 40], [-40, 40], [-2, -1.5]]
+      seed: 999
+    initial_scale: 1.0
+    min_scale: 0.25
+  backbone:
+    type: DINOv2Encoder
+    module: backbone.encoder
+    layers: [23]
+    variant: vitl
+    num_register_tokens: 4
+    checkpoint_blocks: 12
+  pretrained:
+    path: checkpoints/vggt_model.pt
+    source: vggt
+    format: torch
+  gaussian_refiner:
+    dim: 1024
+    num_heads: 8
+    num_updates: 4
+    blocks_per_update: 3
+    cross_coordinate_dim: 6
+    gradient_checkpointing: true
+    self_position:
+      type: SharedRoPE
+      layout: axis
+      frequency_min: 1.0
+      frequency_max: 100.0
+      coordinate_scale: 50.0
+    cross_position:
+      type: SharedRoPE
+      layout: axis
+      frequency_min: 1.0
+      frequency_max: 100.0
+      coordinate_scale: 1.0
+  gaussian_decoder: {}
+  point_decoder:
+    num_blocks: 5
+    coordinate_scale: 50.0
+    voxel_size: 0.5
+  aggregation:
+    semantic_sigma: 3.0
+    density_sigma: 6.0
+    backend: cuda
+
+sampling:
+  semantic:
+    type: CoveredSemanticSampler
+    empty_to_object_ratio: 1.0
+
+loss:
+  type: GNFieldCriterion
+  semantic:
+    weight: 1.0
+  density:
+    weight: 0.2
+
+optimizer:
+  type: AdamW
+  lr: 2.0e-4
+  lr_multipliers: {backbone: 0.1}
+  beta1: 0.9
+  beta2: 0.999
+  weight_decay: 0.01
+
+scheduler:
+  type: WarmupCosine
+  warmup_steps: 1000
+
+dataloader:
+  batch_size: 4
+  num_workers: 8
+
+trainer:
+  type: GNFormerTrainer
+  total_steps: 25000
+  precision: bf16-mixed
+  log_every: 100
+  validate_every: 2500
+  checkpoint_every: 2500
+
+checkpoint:
+  resume: null
+  finetune: null
+
+runtime:
+  accelerator: cuda
+  devices: 8
+  seed: 999
+  output_dir: outputs/nuscenes_surroundocc
+  forward_methods: [decode_semantics, query_gnfield]
+  ddp_options:
+    broadcast_buffers: false

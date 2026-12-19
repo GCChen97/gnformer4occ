@@ -1,0 +1,115 @@
+datasets:
+  train:
+    type: ScanNet
+    root: data/occscannet
+    split: train
+    image_size: [518, 686]
+    depth_range: [0.1, 6.9]
+    random_offset: true
+    color_jitter: [0.4, 0.4, 0.4]
+    horizontal_flip_probability: 0.5
+  validation:
+    type: ScanNet
+    root: ${datasets.train.root}
+    split: val
+    image_size: [518, 686]
+    depth_range: [0.1, 6.9]
+
+model:
+  type: GNFormer
+  num_queries: 256
+  feature_dim: 64
+  initial_gaussians:
+    initializer:
+      type: UniformBox
+      bounds: [[-1, 1], [-1, 1], [1, 5]]
+      seed: 666
+    initial_scale: 0.5
+    min_scale: 0.0
+  backbone:
+    type: DINOv2Encoder
+    module: backbone.encoder
+    layers: [11]
+    variant: vitb
+    num_register_tokens: 0
+    checkpoint_blocks: 0
+  pretrained:
+    path: checkpoints/depth_anything_v2_vitb.pth
+    source: depth_anything_v2
+  gaussian_refiner:
+    dim: 768
+    num_heads: 6
+    num_updates: 4
+    blocks_per_update: 3
+    cross_coordinate_dim: 3
+    gradient_checkpointing: false
+    self_position:
+      type: SharedRoPE
+      layout: axis
+      frequency_min: 1.0
+      frequency_max: 32.0
+      coordinate_scale: 6.0
+    cross_position:
+      type: SharedRoPE
+      layout: axis
+      frequency_min: 1.0
+      frequency_max: 128.0
+      coordinate_scale: 1.0
+  gaussian_decoder: {}
+  point_decoder:
+    num_blocks: 2
+    coordinate_scale: 7.0
+    voxel_size: 0.08
+  aggregation:
+    semantic_sigma: 3.0
+    density_sigma: 6.0
+    backend: cuda
+
+sampling:
+  semantic:
+    type: CoveredSemanticSampler
+    empty_to_object_ratio: 1.0
+
+loss:
+  type: GNFieldCriterion
+  semantic:
+    weight: 1.0
+  density:
+    weight: 0.2
+
+optimizer:
+  type: AdamW
+  lr: 2.0e-4
+  lr_multipliers: {backbone: 0.1}
+  beta1: 0.9
+  beta2: 0.999
+  weight_decay: 0.01
+
+scheduler:
+  type: WarmupCosine
+  warmup_steps: 1000
+
+dataloader:
+  batch_size: 8
+  num_workers: 4
+
+trainer:
+  type: GNFormerTrainer
+  total_steps: 40000
+  precision: bf16-mixed
+  log_every: 100
+  validate_every: 1000
+  checkpoint_every: 5000
+
+checkpoint:
+  resume: null
+  finetune: null
+
+runtime:
+  accelerator: cuda
+  devices: 8
+  seed: 666
+  output_dir: outputs/scannet_iso
+  forward_methods: [decode_semantics, query_gnfield]
+  ddp_options:
+    broadcast_buffers: false
