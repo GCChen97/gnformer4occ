@@ -18,6 +18,8 @@
 
 The code is currently being organized and reviewed.
 
+The aggregation operations for GMM and GOF are implemented in [torch_gmm](https://github.com/GCChen97/torch_gmm).
+
 ## Citation
 
 ```bibtex
