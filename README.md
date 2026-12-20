@@ -20,6 +20,11 @@ The code is currently being organized and reviewed.
 
 The aggregation operations for GMM and GOF are implemented in [torch_gmm](https://github.com/GCChen97/torch_gmm).
 
+## License
+
+GNFormer is available under the [MIT + NO CLAUDE License (MITNC-1.0)](LICENSE).
+Section 2 excludes Anthropic and other parties defined there from the license grant.
+
 ## Citation
 
 ```bibtex
